@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Lucky Analyse</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; font-family:-apple-system,sans-serif; }
+  body { background:#0d1117; color:#e6edf3; padding:16px; padding-bottom:90px; }
+  h1 { font-size:20px; text-align:center; margin-bottom:4px; }
+  .sub { text-align:center; color:#8b949e; font-size:12px; margin-bottom:14px; }
+  .card { background:#161b22; border:1px solid #30363d; border-radius:12px; padding:14px; margin-bottom:14px; }
+  .card h2 { font-size:14px; color:#58a6ff; margin-bottom:10px; }
+  .quick { display:flex; flex-wrap:wrap; gap:8px; }
+  .quick button { flex:1 1 30%; background:#21262d; color:#e6edf3; border:1px solid #30363d;
+    border-radius:8px; padding:12px 0; font-size:16px; font-weight:600; }
+  .quick button:active { background:#58a6ff; color:#0d1117; }
+  .custom { display:flex; gap:8px; margin-top:10px; }
+  .custom input { flex:1; background:#0d1117; border:1px solid #30363d; color:#e6edf3;
+    border-radius:8px; padding:10px; font-size:16px; }
+  .custom button { background:#238636; color:#fff; border:none; border-radius:8px; padding:10px 16px; font-weight:600; }
+  .grid { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; }
+  .stat { background:#0d1117; border:1px solid #30363d; border-radius:8px; padding:10px; text-align:center; }
+  .stat .v { font-size:18px; font-weight:700; color:#58a6ff; }
+  .stat .l { font-size:10px; color:#8b949e; margin-top:2px; }
+  .warn { color:#f85149; } .ok { color:#3fb950; }
+  canvas { width:100%; height:120px; display:block; }
+  .hist-item { display:inline-block; margin:2px; padding:2px 7px; border-radius:6px; font-size:12px; font-weight:600; }
+  .lo { background:#3fb21933; color:#3fb950; }
+  .mid { background:#d2992233; color:#d29922; }
+  .hi { background:#f8514933; color:#f85149; }
+  .bottom { position:fixed; bottom:0; left:0; right:0; background:#161b22; border-top:1px solid #30363d;
+    padding:10px 16px; display:flex; gap:8px; }
+  .bottom button { flex:1; background:#21262d; color:#e6edf3; border:1px solid #30363d; border-radius:8px; padding:10px; }
+  .bottom .danger { color:#f85149; }
+  .note { font-size:11px; color:#8b949e; line-height:1.5; }
+</style>
+</head>
+<body>
+<h1>🎯 Lucky Analyse</h1>
+<div class="sub">Analyse mathématique en direct — Lucky Jet</div>
+
+<div class="card">
+  <h2>➕ Enregistrer un résultat</h2>
+  <div class="quick">
+    <button onclick="add(1.0)">1.0x</button>
+    <button onclick="add(1.5)">1.5x</button>
+    <button onclick="add(2.0)">2.0x</button>
+    <button onclick="add(3.0)">3.0x</button>
+    <button onclick="add(5.0)">5.0x</button>
+    <button onclick="add(10)">10x</button>
+  </div>
+  <div class="custom">
+    <input type="number" step="0.01" min="1" id="val" placeholder="Valeur exacte (ex: 2.37)">
+    <button onclick="addCustom()">OK</button>
+  </div>
+</div>
+
+<div class="card">
+  <h2>📊 Statistiques</h2>
+  <div class="grid">
+    <div class="stat"><div class="v" id="s-n">0</div><div class="l">Manches</div></div>
+    <div class="stat"><div class="v" id="s-avg">—</div><div class="l">Moyenne</div></div>
+    <div class="stat"><div class="v" id="s-med">—</div><div class="l">Médiane</div></div>
+    <div class="stat"><div class="v" id="s-max">—</div><div class="l">Max</div></div>
+    <div class="stat"><div class="v" id="s-low">—</div><div class="l">% &lt; 2x</div></div>
+    <div class="stat"><div class="v" id="s-rtp">—</div><div class="l">RTP observé*</div></div>
+  </div>
+  <div class="note" style="margin-top:8px">
+    * RTP observé = moyenne des multiplicateurs. Sur le long terme il converge vers le RTP du jeu
+    (~97 %), soit une espérance de <b class="warn">-3 % par mise</b>. Aucune stratégie ne peut l'inverser.
+  </div>
+</div>
+
+<div class="card">
+  <h2>📈 Distribution (multiplicateur → fréquence)</h2>
+  <canvas id="chart" height="120"></canvas>
+</div>
+
+<div class="card">
+  <h2>🔥 Série actuelle & record</h2>
+  <div class="grid">
+    <div class="stat"><div class="v" id="s-streak">0</div><div class="l">Manches &lt; 2x de suite</div></div>
+    <div class="stat"><div class="v" id="s-streakmax">0</div><div class="l">Record de série</div></div>
+    <div class="stat"><div class="v" id="s-last">—</div><div class="l">Dernier</div></div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>🕘 Historique (plus récent en premier)</h2>
+  <div id="hist"></div>
+</div>
+
+<div class="card">
+  <h2>⚠️ Ce que disent les maths</h2>
+  <div class="note">
+    Chaque manche est <b>indépendante</b> : l'historique ne contient aucune information sur la
+    prochaine manche. Les "séries" et "signaux" sont des illusions (biai du joueur). Cet outil
+    mesure la réalité : ton espérance de gain est négative à chaque mise.
+  </div>
+</div>
+
+<div class="bottom">
+  <button onclick="exportCSV()">⬆️ Exporter CSV</button>
+  <button class="danger" onclick="reset()">🗑️ Réinitialiser</button>
+</div>
+
+<script>
+const KEY='lucky_data';
+let data=JSON.parse(localStorage.getItem(KEY)||'[]');
+
+function save(){ localStorage.setItem(KEY,JSON.stringify(data)); }
+function add(v){ if(v<1)return; data.push(v); save(); render(); }
+function addCustom(){ const i=document.getElementById('val'); const v=parseFloat(i.value); if(v>=1){add(v); i.value='';} }
+function color(v){ return v<2?'lo':v<10?'mid':'hi'; }
+
+function render(){
+  const n=data.length;
+  document.getElementById('s-n').textContent=n;
+  if(n===0){['s-avg','s-med','s-max','s-low','s-rtp','s-last'].forEach(id=>document.getElementById(id).textContent='—');
+    document.getElementById('s-streak').textContent=0; document.getElementById('s-streakmax').textContent=0;
+    document.getElementById('hist').innerHTML='<div class="note">Aucune donnée. Enregistre tes premiers résultats.</div>';
+    drawChart(); return; }
+  const avg=data.reduce((a,b)=>a+b,0)/n;
+  const sorted=[...data].sort((a,b)=>a-b);
+  const med=sorted[Math.floor(n/2)];
+  document.getElementById('s-avg').textContent=avg.toFixed(2)+'x';
+  document.getElementById('s-med').textContent=med.toFixed(2)+'x';
+  document.getElementById('s-max').textContent=Math.max(...data).toFixed(2)+'x';
+  document.getElementById('s-rtp').textContent=avg.toFixed(1)+'%';
+  const lowPct=data.filter(v=>v<2).length/n*100;
+  document.getElementById('s-low').textContent=lowPct.toFixed(0)+'%';
+  document.getElementById('s-low').className='v '+(lowPct>50?'warn':'ok');
+  // streaks (<2x)
+  let st=0,stmax=0;
+  for(const v of data){ if(v<2){st++; stmax=Math.max(stmax,st);} else st=0; }
+  document.getElementById('s-streak').textContent=st;
+  document.getElementById('s-streakmax').textContent=stmax;
+  document.getElementById('s-last').textContent=data[n-1].toFixed(2)+'x';
+  // historique (30 derniers)
+  document.getElementById('hist').innerHTML=data.slice(-60).reverse()
+    .map(v=>`<span class="hist-item ${color(v)}">${v.toFixed(2)}x</span>`).join('');
+  drawChart();
+}
+
+function drawChart(){
+  const c=document.getElementById('chart'), ctx=c.getContext('2d');
+  c.width=c.offsetWidth*2; c.height=240; ctx.scale(1,1); ctx.clearRect(0,0,c.width,c.height);
+  // tranches: 1-1.5,1.5-2,2-3,3-5,5-10,10+
+  const buckets=[[1,1.5],[1.5,2],[2,3],[3,5],[5,10],[10,Infinity]];
+  const labels=['1-1.5','1.5-2','2-3','3-5','5-10','10+'];
+  const counts=buckets.map(([a,b])=>data.filter(v=>v>=a&&v<b).length);
+  const max=Math.max(...counts,1);
+  const bw=c.width/6;
+  counts.forEach((cnt,i)=>{
+    const h=(cnt/max)*(c.height-50);
+    ctx.fillStyle=['#3fb950','#3fb950','#d29922','#d29922','#f85149','#f85149'][i];
+    ctx.fillRect(i*bw+bw*0.15, c.height-30-h, bw*0.7, h);
+    ctx.fillStyle='#8b949e'; ctx.font='20px sans-serif'; ctx.textAlign='center';
+    ctx.fillText(labels[i], i*bw+bw/2, c.height-8);
+    if(cnt>0){ ctx.fillStyle='#e6edf3'; ctx.fillText(cnt, i*bw+bw/2, c.height-38-h); }
+  });
+}
+
+function exportCSV(){
+  if(!data.length)return;
+  const blob=new Blob(['multiplicateur\n'+data.join('\n')],{type:'text/csv'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+  a.download='lucky_jet_data.csv'; a.click();
+}
+
+function reset(){
+  if(confirm('Effacer toutes les données ?')){ data=[]; save(); render(); }
+}
+
+render();
+</script>
+</body>
+</html>
